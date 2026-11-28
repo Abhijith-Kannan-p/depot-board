@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bsafe depot board</title>
+<style>
+/* ---- tokens: validated data palette on a glass surface ---- */
+:root{
+  color-scheme:light;
+  --plane:#e9eefb; --ink:#14171f; --ink2:#566073; --grid:rgba(20,30,60,.10); --axis:rgba(20,30,60,.28);
+  --glass:rgba(255,255,255,.52); --glass2:rgba(255,255,255,.64); --edge:rgba(255,255,255,.75);
+  --shadow:0 10px 40px rgba(40,60,120,.14); --halo:#eef2fb; --wash:rgba(20,30,60,.06); --ring:rgba(20,30,60,.12);
+  --surface:rgba(255,255,255,.7);
+  --bsafe:#257de0; --fifo:#f47230;
+  --good:#0aac23; --good-text:#006c10; --warn:#fbb315; --serious:#f18a59; --crit:#dc3c3d;
+  --blob1:rgba(37,125,224,.38); --blob2:rgba(244,114,48,.30); --blob3:rgba(10,172,35,.18);
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme:dark;
+    --plane:#07080c; --ink:#f1f3f8; --ink2:#a3abbb; --grid:rgba(255,255,255,.09); --axis:rgba(255,255,255,.26);
+    --glass:rgba(24,27,36,.52); --glass2:rgba(40,44,58,.62); --edge:rgba(255,255,255,.14);
+    --shadow:0 12px 44px rgba(0,0,0,.5); --halo:#141720; --wash:rgba(255,255,255,.07); --ring:rgba(255,255,255,.14);
+    --surface:rgba(255,255,255,.08);
+    --bsafe:#338ced; --fifo:#e76624; --good-text:#53c556;
+    --blob1:rgba(51,140,237,.35); --blob2:rgba(231,102,36,.26); --blob3:rgba(10,172,35,.14);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --plane:#07080c; --ink:#f1f3f8; --ink2:#a3abbb; --grid:rgba(255,255,255,.09); --axis:rgba(255,255,255,.26);
+  --glass:rgba(24,27,36,.52); --glass2:rgba(40,44,58,.62); --edge:rgba(255,255,255,.14);
+  --shadow:0 12px 44px rgba(0,0,0,.5); --halo:#141720; --wash:rgba(255,255,255,.07); --ring:rgba(255,255,255,.14);
+  --surface:rgba(255,255,255,.08);
+  --bsafe:#338ced; --fifo:#e76624; --good-text:#53c556;
+  --blob1:rgba(51,140,237,.35); --blob2:rgba(231,102,36,.26); --blob3:rgba(10,172,35,.14);
+}
+*{box-sizing:border-box}
+html{background:var(--plane)}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:transparent;min-height:100vh}
+/* the colour the glass blurs: three soft lights behind everything */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(40vw 40vw at 12% 8%,var(--blob1),transparent 70%),
+             radial-gradient(38vw 38vw at 92% 30%,var(--blob2),transparent 70%),
+             radial-gradient(45vw 45vw at 40% 105%,var(--blob3),transparent 70%),var(--plane)}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--bsafe);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.board{display:flex;flex-direction:column;gap:16px;margin:22px auto 40px}
+h1,h2,h3{margin:0;font-weight:600}
+h2{font-size:15px;margin-bottom:14px;color:var(--ink2);font-weight:600}
+.muted{color:var(--ink2)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---- the glass: every panel ---- */
+.band,.trio>div,.split>div{background:var(--glass);border:1px solid var(--edge);border-radius:22px;padding:24px 26px;
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);
+  box-shadow:var(--shadow),inset 0 1px 0 var(--edge)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .band,.trio>div,.split>div{background:var(--glass2)}
+}
+
+/* ---- masthead ---- */
+.mast{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px 24px}
+.brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand b{font-size:22px;letter-spacing:-.02em}
+.brand span{color:var(--ink2)}
+.status{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.clock{font-size:20px;font-weight:600}
+.live{display:inline-flex;align-items:center;gap:7px;color:var(--ink2);background:var(--wash);padding:4px 11px;border-radius:99px}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--axis);display:inline-block}
+.live.on i{background:var(--good);box-shadow:0 0 0 4px rgba(10,172,35,.18)} .live.warn i{background:var(--warn)}
+.btn{border:1px solid var(--edge);background:var(--surface);padding:7px 14px;border-radius:12px;cursor:pointer;
+  box-shadow:0 1px 2px rgba(0,0,0,.06),inset 0 1px 0 var(--edge);transition:background .15s,transform .1s}
+.btn:hover{background:var(--glass2)} .btn:active{transform:translateY(1px)}
+.btn[disabled]{opacity:.5;cursor:default}
+
+/* ---- hero ---- */
+.hero{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:30px;align-items:start}
+.hero h1{font-size:20px;line-height:1.3;margin-bottom:20px;max-width:22ch;letter-spacing:-.01em}
+.fig{display:flex;align-items:center;gap:14px;margin:0 0 10px}
+.fig .n{font-size:76px;line-height:1;font-weight:650;letter-spacing:-.04em;min-width:1.1ch}
+.fig .l{display:flex;flex-direction:column;color:var(--ink2);line-height:1.3}
+.fig .l b{color:var(--ink);font-weight:600}
+.key{display:inline-block;width:18px;height:0;border-top:3px solid;border-radius:2px;margin-right:6px;vertical-align:middle}
+.saved{margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--wash)}
+.saved b{font-size:18px}
+@media (max-width:900px){.hero{grid-template-columns:1fr}.hero h1{max-width:none}}
+
+/* ---- three-up ---- */
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media (max-width:900px){.trio{grid-template-columns:1fr}}
+.big{font-size:48px;font-weight:650;line-height:1;letter-spacing:-.03em}
+.track{height:8px;background:var(--wash);border-radius:4px;margin:14px 0 10px;position:relative;overflow:hidden}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;transition:width .6s ease}
+.tag{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 10px}
+.counts div{display:flex;flex-direction:column}
+.counts .v{font-size:30px;font-weight:650;line-height:1.1}
+.counts .k{display:flex;align-items:center;gap:6px;color:var(--ink2)}
+
+/* ---- chargers ---- */
+.lanes{border-top:1px solid var(--grid)}
+.lane{display:grid;grid-template-columns:150px 110px minmax(80px,.7fr) minmax(160px,1.2fr) minmax(170px,1.3fr) 90px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--grid)}
+.lane.head{color:var(--ink2);font-size:12px;padding:8px 0}
+.lane:last-child{border-bottom:0}
+.lane .id{font-weight:600}
+.lane.off{opacity:.7}
+.bar{height:8px;background:var(--wash);border-radius:4px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--bsafe);border-radius:4px 0 0 4px;transition:width .6s ease}
+.bar u{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--ink)}
+.cell-note{font-size:12px;color:var(--ink2);margin-top:4px}
+@media (max-width:900px){.lane{grid-template-columns:90px 70px 1fr 1fr}.lane>:nth-child(5),.lane>:nth-child(6),.lane.head>:nth-child(n+5){display:none}}
+
+/* ---- fleet + side ---- */
+.split{display:grid;grid-template-columns:1fr 340px;gap:16px}
+@media (max-width:1000px){.split{grid-template-columns:1fr}}
+.fleet{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+.tile{border:1px solid var(--edge);border-radius:14px;padding:8px 9px 9px;min-height:58px;position:relative;background:var(--surface);cursor:default;
+  box-shadow:inset 0 1px 0 var(--edge);transition:background .15s}
+.tile:hover,.tile:focus-visible{background:var(--glass2)}
+.tile .top{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.tile .soc{font-size:12px;color:var(--ink2)}
+.tile .mini{height:4px;background:var(--wash);margin-top:6px;border-radius:2px;position:relative;overflow:hidden}
+.tile .mini i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--ink2)}
+.tile.s-charging{border-color:var(--bsafe);box-shadow:0 0 0 1px var(--bsafe),0 4px 18px rgba(37,125,224,.25)} .tile.s-charging .mini i{background:var(--bsafe)}
+.tile.s-ready .mini i{background:var(--good)}
+.tile.s-risk{border-color:var(--serious);box-shadow:inset 3px 0 0 var(--serious)}
+.tile.s-held{border-color:var(--crit);box-shadow:inset 3px 0 0 var(--crit)}
+.tile.s-left,.tile.s-away{opacity:.5;border-style:dashed}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 0;color:var(--ink2);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+svg.ic{width:14px;height:14px;flex:none;vertical-align:-2px}
+.log{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
+.log li{display:grid;grid-template-columns:52px 16px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--grid);font-size:13px}
+.log li:last-child{border-bottom:0}
+.log time{color:var(--ink2)}
+.log .empty{display:block;color:var(--ink2)}
+.ctl{display:grid;gap:14px}
+.ctl .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl .row>label{width:100%;color:var(--ink2);font-size:12px}
+select.btn{padding:7px 10px}
+.note{min-height:2.7em;color:var(--ink2);font-size:13px;margin:4px 0 0}
+
+/* ---- charts ---- */
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:12px system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink2)}
+.chart text.dl{fill:var(--ink);font-weight:600}
+.chart .halo{paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round}
+.tip{position:absolute;pointer-events:none;z-index:5;background:var(--glass2);border:1px solid var(--edge);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:var(--shadow);border-radius:12px;padding:9px 12px;min-width:170px;font-size:12px;display:none}
+.tip .t{color:var(--ink2);margin-bottom:4px}
+.tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:2px}
+.tip .r b{font-size:14px;margin-left:auto}
+details.tv{margin-top:10px}
+details.tv summary{cursor:pointer;color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12px}
+th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--grid)}
+th:first-child,td:first-child{text-align:left}
+.foot{padding:4px 12px;color:var(--ink2);font-size:12px;text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<main class="board">
+
+  <header class="band mast">
+    <div class="brand"><b>Bsafe</b><span>Every bus departs charged, healthy and on time</span></div>
+    <div class="status">
+      <span class="muted">Depot <span id="depot">D1</span></span>
+      <span class="clock num" id="clock" title="Simulated time">--:--</span>
+      <span class="live" id="live"><i></i><span id="livetxt">Connecting</span></span>
+      <button class="btn" id="theme" type="button">Theme</button>
+    </div>
+  </header>
+
+  <section class="band hero" aria-labelledby="h-hero">
+    <div>
+      <h1 id="h-hero">Departures missed from here on, if the plan runs as it stands</h1>
+      <p class="fig"><span class="n num" id="fifo-n">-</span>
+        <span class="l"><b><span class="key" style="border-color:var(--fifo)"></span>First-come-first-served</b>what a basic depot would do</span></p>
+      <p class="fig"><span class="n num" id="bsafe-n">-</span>
+        <span class="l"><b><span class="key" style="border-color:var(--bsafe)"></span>Bsafe</b>deadline-aware plan</span></p>
+      <p class="saved" id="saved"></p>
+    </div>
+    <div>
+      <div class="chart" id="gap-chart" role="img" aria-label="Projected missed departures over simulated time, first-come-first-served versus Bsafe"></div>
+      <details class="tv"><summary>Table view</summary><div id="table-view"></div></details>
+    </div>
+  </section>
+
+  <section class="trio" aria-label="Headroom, power and fleet">
+    <div>
+      <h2>Resilience headroom</h2>
+      <div class="big num" id="head-n">-</div>
+      <div class="track"><i id="head-bar" style="width:0"></i></div>
+      <div class="tag" id="head-tag"></div>
+      <p class="muted" id="head-sub" style="margin:6px 0 0"></p>
+    </div>
+    <div>
+      <h2>Power in use against the grid cap</h2>
+      <div class="chart" id="power-chart" role="img" aria-label="Charging power in use versus grid cap over time"></div>
+    </div>
+    <div>
+      <h2>Fleet right now</h2>
+      <div class="counts" id="counts"></div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="h-lanes">
+    <h2 id="h-lanes">Chargers</h2>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Fleet board</h2>
+      <div class="fleet" id="fleet"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div>
+      <h2>What just happened</h2>
+      <ul class="log" id="log"><li><span class="empty">Waiting for events.</span></li></ul>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="h-break">
+    <h2 id="h-break">Break something and watch the plan react</h2>
+    <div class="ctl" id="ctl">
+      <div class="row"><label for="sel-ch">Charger</label>
+        <select class="btn" id="sel-ch"></select>
+        <button class="btn" data-cmd="charger_fault:{ch}" type="button">Take offline</button>
+        <button class="btn" data-cmd="charger_derate:{ch}:0.5" type="button">Half power</button>
+        <button class="btn" data-cmd="charger_restore:{ch}" type="button">Restore</button></div>
+      <div class="row"><label>Grid power cap</label>
+        <button class="btn" data-cmd="cap:380" type="button">380 kW</button>
+        <button class="btn" data-cmd="cap:300" type="button">300 kW</button>
+        <button class="btn" data-cmd="cap:240" type="button">240 kW</button></div>
+      <div class="row"><label for="sel-bus">Bus</label>
+        <select class="btn" id="sel-bus"></select>
+        <button class="btn" data-cmd="early_departure:{bus}:3" type="button">Call out 3 h early</button>
+        <button class="btn" data-cmd="cell_drift:{bus}" type="button">Weak battery cell</button>
+        <button class="btn" data-cmd="overheat:{bus}" type="button">Overheat</button>
+        <button class="btn" data-cmd="dropout:{bus}:900" type="button">Go silent 15 min</button>
+        <button class="btn" data-cmd="clear:{bus}" type="button">Clear faults</button></div>
+      <p class="note" id="note" role="status" aria-live="polite">These controls act on the simulated depot only, never on real vehicles.</p>
+    </div>
+  </section>
+
+  <footer class="foot">Synthetic data from a simulated depot. Pipeline on Condense: simulator, then state, then decisions, then this board.
+    <span id="src"></span></footer>
+</main>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const REASON = {
+  JIT_RATE:"Paced to finish just in time", FULL_POWER:"Full power", FULL_POWER_SPARE_CAP:"Full power, spare grid capacity",
+  FULL_POWER_LATE:"Full power, running late", CAP_LIMITED:"Held back by the grid cap", PLUGGING_IN:"Plugging in",
+  BUMPED_FOR_URGENT:"Gave up its charger to a more urgent bus", WAITING_NO_CHARGER:"Waiting for a free charger",
+  HEALTH_CRITICAL:"Not charging: battery in critical state"
+};
+const ICON = {
+  check:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+  bolt:'<svg class="ic" viewBox="0 0 16 16" fill="currentColor"><path d="M9 1L3 9h4l-1 6 7-8H9z"/></svg>',
+  wait:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.3 1.5"/></svg>',
+  risk:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.6v.1"/></svg>',
+  held:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5.2 1.8h5.6l3.4 3.4v5.6l-3.4 3.4H5.2l-3.4-3.4V5.2z"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>',
+  away:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h10"/></svg>',
+  off:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>',
+  info:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.8v.1"/></svg>'
+};
+const STATUS = {
+  ready:{label:"Ready", icon:"check", color:"var(--good-text)"},
+  charging:{label:"Charging", icon:"bolt", color:"var(--bsafe)"},
+  waiting:{label:"Waiting", icon:"wait", color:"var(--ink2)"},
+  risk:{label:"At risk", icon:"risk", color:"var(--serious)"},
+  held:{label:"Held: battery", icon:"held", color:"var(--crit)"},
+  away:{label:"Not arrived", icon:"away", color:"var(--ink2)"},
+  left:{label:"Departed", icon:"away", color:"var(--ink2)"}
+};
+let snap = null, maxEff = {}, tableOpen = false;
+
+/* ---------- helpers ---------- */
+function clock(ts){
+  if (ts == null) return "--:--";
+  const day = Math.floor(ts/86400), s = ts - day*86400, h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
+  return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+(day>0?" +"+day+"d":"");
+}
+function el(tag, attrs, text){ const e = document.createElement(tag); if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]); if (text!=null) e.textContent = text; return e; }
+function iconHTML(name){ return ICON[name] || ""; }
+function setIcon(host, name){ host.insertAdjacentHTML("afterbegin", iconHTML(name)); }  // icons are fixed strings, never data
+function pct(x){ return x==null ? "-" : Math.round(x*100)+"%"; }
+function slackText(s){
+  if (s == null) return "no slack data";
+  const m = Math.round(Math.abs(s)/60), t = m>=90 ? (m/60).toFixed(1)+" h" : m+" min";
+  return s < 0 ? t+" short" : t+" spare";
+}
+
+/* ---------- line chart ---------- */
+function lineChart(host, o){
+  if (host._hover) return;
+  const W = Math.max(260, host.clientWidth || 600), H = o.height || 230;
+  const m = {l:34, r:o.rightPad||76, t:o.topPad||(o.markers&&o.markers.length?58:16), b:26}, iw = W-m.l-m.r, ih = H-m.t-m.b;
+  const xs = o.xs; if (!xs.length){ host.textContent = ""; return; }
+  const x0 = xs[0], x1 = Math.max(xs[xs.length-1], x0+60);
+  const X = v => m.l + (v-x0)/(x1-x0)*iw, Y = v => m.t + ih - v/o.yMax*ih;
+  let g = '';
+  const yStep = o.yStep || Math.max(1, Math.ceil(o.yMax/4));
+  for (let v=0; v<=o.yMax+1e-9; v+=yStep){
+    g += `<line x1="${m.l}" x2="${m.l+iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?"var(--axis)":"var(--grid)"}"/>`;
+    g += `<text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" class="num">${o.fmtY?o.fmtY(v):v}</text>`;
+  }
+  const spanH = (x1-x0)/3600, hs = spanH<=6?1:spanH<=14?2:spanH<=26?4:6;
+  for (let t=Math.ceil(x0/(hs*3600))*hs*3600; t<=x1; t+=hs*3600){
+    g += `<line x1="${X(t)}" x2="${X(t)}" y1="${m.t+ih}" y2="${m.t+ih+4}" stroke="var(--axis)"/>`;
+    g += `<text x="${X(t)}" y="${H-6}" text-anchor="middle" class="num">${clock(t).slice(0,5)}</text>`;
+  }
+  let mi = 0;
+  (o.markers||[]).forEach(mk=>{ const i = mi;
+    if (mk.ts < x0 || mk.ts > x1) return;
+    if (mk.show===false) return;
+    mi++;
+    g += `<line x1="${X(mk.ts)}" x2="${X(mk.ts)}" y1="${m.t-4}" y2="${m.t+ih}" stroke="var(--ink2)" stroke-dasharray="3 3"/>`;
+    if (i < 4){ const left = X(mk.ts) > m.l+iw*0.6; g += `<text class="halo" text-anchor="${left?"end":"start"}" x="${X(mk.ts)+(left?-4:4)}" y="${m.t+6+i*13}">${esc(mk.drawn||mk.label)}</text>`; }
+  });
+  const ends = [];
+  o.series.forEach(s=>{
+    let d = "", prev = null;
+    xs.forEach((x,i)=>{
+      const y = s.ys[i]; if (y == null) return;
+      d += prev==null ? `M${X(x)} ${Y(y)}` : (o.step ? `H${X(x)}V${Y(y)}` : `L${X(x)} ${Y(y)}`);
+      prev = y;
+    });
+    if (d) g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" ${s.dash?`stroke-dasharray="${s.dash}"`:""}/>`;
+    const last = lastDefined(s.ys); if (last != null) ends.push({y:Y(s.ys[last]), s, v:s.ys[last]});
+  });
+  ends.sort((a,b)=>a.y-b.y);
+  for (let i=1;i<ends.length;i++) if (ends[i].y-ends[i-1].y < 14) ends[i].y = ends[i-1].y+14;
+  ends.forEach(e=>{ g += `<text class="dl halo" x="${m.l+iw+6}" y="${e.y+4}">${esc(e.s.short)} ${o.fmtY?o.fmtY(e.v):e.v}</text>`; });
+  g += `<line id="xh" y1="${m.t}" y2="${m.t+ih}" stroke="var(--ink2)" style="display:none"/>`;
+  g += `<rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" id="hit" tabindex="0" aria-label="Chart values; use arrow keys"/>`;
+  host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="${NS}">${g}</svg>`;
+  const svg = host.firstChild, xh = svg.querySelector("#xh"), hit = svg.querySelector("#hit");
+  let idx = xs.length-1;
+  function show(i, cx, cy){
+    idx = Math.max(0, Math.min(xs.length-1, i));
+    xh.setAttribute("x1", X(xs[idx])); xh.setAttribute("x2", X(xs[idx])); xh.style.display = "";
+    const tip = $("tip"); tip.replaceChildren();
+    tip.appendChild(el("div",{class:"t num"}, "Simulated "+clock(xs[idx])));
+    o.series.forEach(s=>{
+      const r = el("div",{class:"r"}), k = el("span",{class:"key"}); k.style.borderColor = s.color; if (s.dash) k.style.borderTopStyle = "dashed";
+      r.appendChild(k); r.appendChild(el("span",null,s.label));
+      r.appendChild(el("b",{class:"num"}, s.ys[idx]==null ? "-" : (o.fmtTip||o.fmtY||String)(s.ys[idx])));
+      tip.appendChild(r);
+    });
+    (o.markers||[]).filter(mk=>Math.abs(mk.ts-xs[idx])<=900).forEach(mk=>tip.appendChild(el("div",{class:"t"}, mk.label)));
+    tip.style.display = "block";
+    const hr = host.getBoundingClientRect(), tw = tip.offsetWidth;
+    const px = (cx!=null ? cx-hr.left : X(xs[idx])*hr.width/W);
+    tip.style.left = Math.min(hr.width-tw-4, Math.max(0, px+14)) + hr.left + window.scrollX + "px";
+    tip.style.top = (hr.top + window.scrollY + 8) + "px";
+  }
+  function near(ev){ const r = svg.getBoundingClientRect(), sx = (ev.clientX-r.left)*W/r.width; const t = x0 + (sx-m.l)/iw*(x1-x0);
+    let b = 0, bd = 1e18; xs.forEach((x,i)=>{ const d = Math.abs(x-t); if (d<bd){bd=d;b=i;} }); return b; }
+  hit.addEventListener("pointermove", ev=>{ host._hover = true; show(near(ev), ev.clientX); });
+  hit.addEventListener("pointerleave", ()=>{ host._hover = false; xh.style.display="none"; $("tip").style.display="none"; });
+  hit.addEventListener("focus", ()=>{ host._hover = true; show(idx); });
+  hit.addEventListener("blur", ()=>{ host._hover = false; xh.style.display="none"; $("tip").style.display="none"; });
+  hit.addEventListener("keydown", ev=>{ if (ev.key==="ArrowLeft"){ show(idx-1); ev.preventDefault(); } if (ev.key==="ArrowRight"){ show(idx+1); ev.preventDefault(); } });
+}
+function lastDefined(a){ for (let i=a.length-1;i>=0;i--) if (a[i]!=null) return i; return null; }
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ---------- render ---------- */
+function render(){
+  const s = snap; if (!s) return;
+  const d = s.decision || {}, cols = s.series_cols, ix = n => cols.indexOf(n);
+  $("depot").textContent = s.depot_id || "D1";
+  $("clock").textContent = clock(s.now);
+  $("src").textContent = s.source==="demo" ? "Running in demo mode (simulation inside this page's server)." : "";
+  const live = $("live"); const fresh = s.age_s != null && s.age_s < 15;
+  live.className = "live " + (fresh ? "on" : "warn"); $("livetxt").textContent = fresh ? "Live" : (s.age_s==null ? "Waiting for data" : "No new data");
+
+  const rows = s.series, xs = rows.map(r=>r[0]);
+  const bs = rows.map(r=>r[ix("bsafe_missed")]), ff = rows.map(r=>r[ix("fifo_missed")]);
+  const p = d.projection;
+  $("fifo-n").textContent = p ? p.fifo_missed : "-"; $("bsafe-n").textContent = p ? p.bsafe_missed : "-";
+  const saved = p ? p.fifo_missed - p.bsafe_missed : 0;
+  $("saved").replaceChildren();
+  if (p){
+    const b = el("b", null, saved>0 ? saved+" departure"+(saved===1?"":"s")+" saved" : (saved===0 ? "No difference right now" : "Bsafe is behind by "+(-saved)));
+    $("saved").appendChild(b);
+    $("saved").appendChild(el("span",{class:"muted"}, "  across "+p.buses+" buses still charging; projected "+clock(p.computed_at)));
+  } else $("saved").textContent = "Waiting for the first plan.";
+
+  const markers = (s.events||[]).filter(e=>(e.kind==="grid"||e.kind==="charger") && e.level!=="ok").map(e=>({ts:e.ts,label:e.text})).filter((e,i,a)=>a.findIndex(z=>z.ts===e.ts&&z.label===e.label)===i).sort((a,b)=>a.ts-b.ts);
+  /* events within 30 simulated minutes share one drawn label ("... +2 more"); the tooltip still lists each */
+  let lead = null;
+  markers.forEach(mk=>{ if (lead && mk.ts-lead.ts < 1800){ mk.show = false; lead.n++; } else { lead = mk; mk.n = 1; } });
+  markers.forEach(mk=>{ if (mk.show!==false && mk.n>1) mk.drawn = mk.label+" +"+(mk.n-1)+" more"; });
+  const ymax = Math.max(4, ...ff.filter(v=>v!=null), ...bs.filter(v=>v!=null));
+  lineChart($("gap-chart"), {xs, step:true, yMax:ymax, yStep:Math.max(1,Math.ceil(ymax/4)), height:250, markers,
+    series:[{label:"First-come-first-served", short:"Basic", color:"var(--fifo)", ys:ff},
+            {label:"Bsafe", short:"Bsafe", color:"var(--bsafe)", ys:bs}], fmtTip:v=>v+" missed"});
+  renderTable(rows, cols);
+
+  /* headroom */
+  const h = d.headroom, planned = (d.counts||{}).planned || 0;
+  const hb = $("head-bar"), tag = $("head-tag"); tag.replaceChildren();
+  if (!h || planned===0){
+    $("head-n").textContent = "-"; hb.style.width = "0"; $("head-sub").textContent = h ? "No buses waiting to charge, so nothing to stress." : "Waiting for the first plan.";
+  } else {
+    const v = h.cap_loss_pct; $("head-n").textContent = v.toFixed(0)+"%"; hb.style.width = Math.min(100,v)+"%";
+    const level = h.already_failing ? "crit" : v>=30 ? "good" : v>=10 ? "warn" : "crit";
+    hb.style.background = level==="good"?"var(--good)":level==="warn"?"var(--warn)":"var(--crit)";
+    const txt = h.already_failing ? "Already missing departures" : level==="good" ? "Comfortable margin" : level==="warn" ? "Margin is thin" : "No margin left";
+    setIcon(tag, level==="good"?"check":"risk"); tag.appendChild(document.createTextNode(txt));
+    $("head-sub").textContent = h.already_failing ? "The plan can no longer save every bus." :
+      "The grid cap can drop by "+v.toFixed(0)+"% and every bus still leaves charged. "+h.chargers_loss+" of "+(d.chargers||[]).length+" chargers can fail.";
+  }
+
+  /* power */
+  const kw = rows.map(r=>r[ix("kw")]), cap = rows.map(r=>r[ix("cap")]);
+  const pmax = Math.max(100, Math.ceil(Math.max(...cap.filter(v=>v!=null), ...kw.filter(v=>v!=null), 0)/100)*100);
+  lineChart($("power-chart"), {xs, step:true, yMax:pmax, yStep:pmax/4, height:170, rightPad:72, fmtY:v=>Math.round(v)+"", fmtTip:v=>Math.round(v)+" kW",
+    series:[{label:"Cap", short:"Cap", color:"var(--ink2)", ys:cap, dash:"4 3"},{label:"In use", short:"Use", color:"var(--bsafe)", ys:kw}]});
+
+  /* status of every bus */
+  const asg = {}, wait = {}; (d.assignments||[]).forEach(a=>asg[a.vehicle]=a); (d.waiting||[]).forEach(w=>wait[w.vehicle]=w);
+  const risk = new Set(d.at_risk||[]);
+  const status = {}; const ids = Object.keys(s.buses).sort();
+  ids.forEach(id=>{
+    const b = s.buses[id];
+    let st;
+    if (b.departed) st="left"; else if (b.soc==null || b.awaiting_telemetry) st="away";
+    else if (wait[id] && wait[id].reason==="HEALTH_CRITICAL") st="held";
+    else if (b.required_soc!=null && b.soc >= b.required_soc-1e-6) st="ready";
+    else if (risk.has(id)) st="risk"; else if (asg[id]) st="charging"; else st="waiting";
+    status[id]=st;
+  });
+  const tally = {}; Object.values(status).forEach(v=>tally[v]=(tally[v]||0)+1);
+  const cbox = $("counts"); cbox.replaceChildren();
+  ["charging","waiting","risk","held","ready","left"].forEach(k=>{
+    const c = el("div"); c.appendChild(el("span",{class:"v num"}, String(tally[k]||0)));
+    const kk = el("span",{class:"k"}); setIcon(kk,STATUS[k].icon); kk.firstChild.style.color = STATUS[k].color; kk.appendChild(document.createTextNode(STATUS[k].label)); c.appendChild(kk); cbox.appendChild(c);
+  });
+
+  /* chargers */
+  const lanes = $("lanes"); lanes.replaceChildren();
+  const hd = el("div",{class:"lane head"}); ["Charger","Power","Bus","Charge level and target","Why","Slack"].forEach(t=>hd.appendChild(el("span",null,t))); lanes.appendChild(hd);
+  (d.chargers||[]).forEach(c=>{
+    maxEff[c.id] = Math.max(maxEff[c.id]||0, c.eff_kw);
+    const a = Object.values(asg).find(x=>x.charger===c.id);
+    const row = el("div",{class:"lane"+(c.online?"":" off")});
+    const idc = el("span",{class:"id"}); idc.appendChild(document.createTextNode(c.id+" "));
+    const derated = c.online && maxEff[c.id] && c.eff_kw < maxEff[c.id]*0.99;
+    if (!c.online){ const t=el("span",{class:"tag",style:"color:var(--crit)"}); setIcon(t,"off"); t.appendChild(document.createTextNode("Offline")); idc.appendChild(t); }
+    else if (derated){ const t=el("span",{class:"tag",style:"color:var(--ink2)"}); setIcon(t,"risk"); t.appendChild(document.createTextNode("Half power")); idc.appendChild(t); }
+    row.appendChild(idc);
+    row.appendChild(el("span",{class:"num"}, c.online ? (a ? Math.round(a.kw)+" / "+Math.round(c.eff_kw)+" kW" : "0 / "+Math.round(c.eff_kw)+" kW") : "-"));
+    row.appendChild(el("span",null, a ? a.vehicle : (c.online ? "Free" : "-")));
+    const lv = el("span");
+    if (a){ const bar = el("div",{class:"bar"}), f = el("i"), t = el("u"); f.style.width = (a.soc*100)+"%"; t.style.left = (a.target_soc*100)+"%"; bar.append(f,t); lv.appendChild(bar); lv.appendChild(el("div",{class:"cell-note num"}, pct(a.soc)+" now, target "+pct(a.target_soc))); }
+    row.appendChild(lv);
+    row.appendChild(el("span",{class:"muted"}, a ? (REASON[a.reason]||a.reason) : ""));
+    row.appendChild(el("span",{class:"num"}, a ? slackText(a.slack_s) : ""));
+    lanes.appendChild(row);
+  });
+
+  /* fleet tiles */
+  const fl = $("fleet"); fl.replaceChildren();
+  ids.forEach(id=>{
+    const b = s.buses[id], st = status[id], S = STATUS[st];
+    const cls = {charging:"s-charging",ready:"s-ready",risk:"s-risk",held:"s-held",left:"s-left",away:"s-away",waiting:""}[st];
+    const t = el("div",{class:"tile "+cls, tabindex:"0", role:"group", "aria-label":id+", "+S.label+(b.soc!=null?", charge "+pct(b.soc):"")});
+    const top = el("div",{class:"top"}); top.appendChild(el("span",null,id.replace("BUS-","")));
+    const g = el("span"); setIcon(g,S.icon); g.firstChild.style.color = S.color; top.appendChild(g); t.appendChild(top);
+    t.appendChild(el("div",{class:"soc num"}, b.soc==null ? "-" : pct(b.soc)));
+    const mini = el("div",{class:"mini"}), f = el("i"); f.style.width = (b.soc==null?0:b.soc*100)+"%"; mini.appendChild(f); t.appendChild(mini);
+    const tipText = ()=>{ const tip=$("tip"); tip.replaceChildren(); tip.appendChild(el("div",{class:"t"}, id+": "+S.label));
+      const lines = [];
+      if (b.soc!=null) lines.push("Charge "+pct(b.soc)+(b.required_soc!=null?" of "+pct(b.required_soc)+" needed":""));
+      const a = asg[id]||wait[id]; if (a && a.reason) lines.push(REASON[a.reason]||a.reason);
+      if (a && a.slack_s!=null) lines.push("Slack: "+slackText(a.slack_s));
+      if (b.departure_ts) lines.push("Departs "+clock(b.departure_ts));
+      if (b.cell_imbalance_mv > 0) lines.push("Cell spread "+Math.round(b.cell_imbalance_mv)+" mV");
+      if (b.age_s > 30) lines.push("No reading for "+Math.round(b.age_s)+" s");
+      lines.forEach(l=>tip.appendChild(el("div",null,l))); tip.style.display="block"; };
+    const place = r=>{ const tip=$("tip"); tip.style.left = Math.min(window.innerWidth-tip.offsetWidth-8, r.left+window.scrollX)+"px"; tip.style.top = (r.bottom+window.scrollY+6)+"px"; };
+    t.addEventListener("pointerenter", ()=>{ tipText(); place(t.getBoundingClientRect()); });
+    t.addEventListener("focus", ()=>{ tipText(); place(t.getBoundingClientRect()); });
+    const hide = ()=>{ $("tip").style.display="none"; };
+    t.addEventListener("pointerleave", hide); t.addEventListener("blur", hide);
+    fl.appendChild(t);
+  });
+  const lg = $("legend"); lg.replaceChildren();
+  ["ready","charging","waiting","risk","held","away"].forEach(k=>{ const sp=el("span"); setIcon(sp,STATUS[k].icon); sp.firstChild.style.color=STATUS[k].color; sp.appendChild(document.createTextNode(STATUS[k].label)); lg.appendChild(sp); });
+
+  /* event log */
+  const log = $("log"); log.replaceChildren();
+  if (!(s.events||[]).length) log.appendChild(el("li")).appendChild(el("span",{class:"empty"},"Nothing yet. Break something below."));
+  (s.events||[]).slice(0,40).forEach(e=>{
+    const li = el("li"); li.appendChild(el("time",{class:"num"}, clock(e.ts).slice(0,5)));
+    const ic = el("span"); const nm = e.level==="crit"?"held":e.level==="warn"?"risk":e.level==="ok"?"check":"info"; setIcon(ic,nm);
+    ic.firstChild.style.color = e.level==="crit"?"var(--crit)":e.level==="warn"?"var(--serious)":e.level==="ok"?"var(--good-text)":"var(--ink2)"; li.appendChild(ic);
+    li.appendChild(el("span",null,e.text)); log.appendChild(li);
+  });
+
+  /* control selects (fill once) */
+  const sc = $("sel-ch"); if (!sc.options.length && (d.chargers||[]).length) (d.chargers).forEach(c=>sc.add(new Option(c.id,c.id)));
+  const sb = $("sel-bus"); if (!sb.options.length && ids.length) ids.forEach(i=>sb.add(new Option(i,i)));
+}
+
+function renderTable(rows, cols){
+  const host = $("table-view"); if (!host.parentElement.open) return;
+  const ix = n=>cols.indexOf(n), tb = el("table"), th = el("tr");
+  ["Simulated time","Missed (first-come-first-served)","Missed (Bsafe)","kW in use","Cap kW","Headroom %"].forEach(t=>th.appendChild(el("th",null,t))); tb.appendChild(th);
+  rows.filter((r,i)=>i%Math.max(1,Math.floor(rows.length/40))===0).forEach(r=>{
+    const tr = el("tr"); [clock(r[0]), r[ix("fifo_missed")], r[ix("bsafe_missed")], r[ix("kw")], r[ix("cap")], r[ix("headroom_cap_pct")]].forEach(v=>tr.appendChild(el("td",{class:"num"}, v==null?"-":String(v)))); tb.appendChild(tr);
+  });
+  host.replaceChildren(tb);
+}
+
+/* ---------- data + controls ---------- */
+async function poll(){
+  try{
+    const r = await fetch("/api/snapshot",{cache:"no-store"}); if (!r.ok) throw new Error(r.status);
+    snap = await r.json(); render();
+  }catch(e){ const l=$("live"); l.className="live warn"; $("livetxt").textContent="Connection lost"; }
+}
+document.addEventListener("click", async ev=>{
+  const b = ev.target.closest("button[data-cmd]"); if (!b) return;
+  const cmd = b.dataset.cmd.replace("{ch}", $("sel-ch").value).replace("{bus}", $("sel-bus").value);
+  const note = $("note"); b.disabled = true;
+  try{
+    const r = await fetch("/api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:cmd})});
+    const j = await r.json().catch(()=>({}));
+    note.textContent = r.ok ? "Sent. The plan updates within a few seconds." : (j.error || "That did not go through.");
+  }catch(e){ note.textContent = "Could not reach the server."; }
+  setTimeout(()=>{ b.disabled = false; }, 900);
+});
+$("theme").addEventListener("click", ()=>{
+  const root = document.documentElement, dark = (root.dataset.theme==="dark") || (!root.dataset.theme && matchMedia("(prefers-color-scheme:dark)").matches);
+  root.dataset.theme = dark ? "light" : "dark"; try{ localStorage.setItem("bsafe-theme", root.dataset.theme); }catch(e){}
+  render();
+});
+try{ const t = localStorage.getItem("bsafe-theme"); if (t) document.documentElement.dataset.theme = t; }catch(e){}
+document.querySelector("details.tv").addEventListener("toggle", ()=>{ if (snap) render(); });
+new ResizeObserver(()=>{ if (snap) render(); }).observe(document.body);
+poll(); setInterval(poll, 1500);
+</script>
+</body>
+</html>
