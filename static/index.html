@@ -258,6 +258,7 @@ th:first-child,td:first-child{text-align:left}
 
 <script>
 "use strict";
+if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search);
 const $ = id => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 const REASON = {
@@ -531,7 +532,7 @@ function renderTable(rows, cols){
 /* ---------- data + controls ---------- */
 async function poll(){
   try{
-    const r = await fetch("/api/snapshot",{cache:"no-store"}); if (!r.ok) throw new Error(r.status);
+    const r = await fetch("api/snapshot",{cache:"no-store"}); if (!r.ok) throw new Error(r.status);
     snap = await r.json(); render();
   }catch(e){ const l=$("live"); l.className="live warn"; $("livetxt").textContent="Connection lost"; }
 }
@@ -540,7 +541,7 @@ document.addEventListener("click", async ev=>{
   const cmd = b.dataset.cmd.replace("{ch}", $("sel-ch").value).replace("{bus}", $("sel-bus").value);
   const note = $("note"); b.disabled = true;
   try{
-    const r = await fetch("/api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:cmd})});
+    const r = await fetch("api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:cmd})});
     const j = await r.json().catch(()=>({}));
     note.textContent = r.ok ? "Sent. The plan updates within a few seconds." : (j.error || "That did not go through.");
   }catch(e){ note.textContent = "Could not reach the server."; }
