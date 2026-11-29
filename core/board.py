@@ -20,6 +20,16 @@ MAX_SERIES = 2000          # decisions kept for the charts (about a day at one p
 MAX_EVENTS = 300
 SNAPSHOT_POINTS = 400      # series points sent to the browser (downsampled)
 SNAPSHOT_EVENTS = 60
+NEW_NIGHT_GAP_S = 3 * 3600.0   # a jump this big between decisions means a new night began
+DAY_SPLIT_S = 12 * 3600.0      # a night runs about 17:00 to 08:30, so days are cut at noon
+
+
+def _day_base(now: float) -> float:
+    """Start of the 'day' the clock belongs to, so a repeated night always reads
+    17:00 ... 08:00 +1d instead of an ever-growing day count."""
+    if now < DAY_SPLIT_S:
+        return 0.0
+    return ((now - DAY_SPLIT_S) // 86400.0) * 86400.0
 
 
 def _loads(raw: "bytes | str") -> Optional[dict]:
@@ -47,6 +57,7 @@ class Board:
         self.docs = {"state": 0, "alerts": 0, "decisions": 0, "bad": 0}
         self.updated_wall = 0.0
         self.source = "kafka"
+        self.nights = 0                                  # how many times a new night began
 
     # ------------------------------------------------------------- ingest
     def ingest(self, kind: str, raw: "bytes | str") -> None:
@@ -88,6 +99,8 @@ class Board:
     def _decision(self, d: dict) -> None:
         self.docs["decisions"] += 1
         ts = float(d["ts"])
+        if self.series and ts - self.series[-1][0] > NEW_NIGHT_GAP_S:
+            self._new_night(ts)
         self.now = max(self.now, ts)
         self.depot_id = d.get("depot_id", self.depot_id)
         self.decision = d
@@ -128,6 +141,17 @@ class Board:
             if ch.get("reason") == "BUMPED_FOR_URGENT":
                 self._event(ts, "plan", "info", f"{ch['vehicle']} bumped for a more urgent bus")
 
+    def _new_night(self, ts: float) -> None:
+        """The simulated clock jumped forward by hours: the depot is starting a new
+        night. Start the charts and the log afresh, so they always show one night."""
+        self.series.clear()
+        self.events.clear()
+        self._prev_at_risk, self._prev_held = set(), set()
+        self._prev_cap = None
+        self._prev_offline, self._prev_derate = {}, {}
+        self.nights += 1
+        self._event(ts, "night", "info", "A new night begins at the depot")
+
     def _event(self, ts: float, kind: str, level: str, text: str) -> None:
         self.events.append({"ts": ts, "kind": kind, "level": level, "text": text})
 
@@ -142,6 +166,7 @@ class Board:
             d = self.decision or {}
             return {
                 "source": self.source, "depot_id": self.depot_id, "now": self.now,
+                "day_base": _day_base(self.now), "nights": self.nights,
                 "age_s": round(time.time() - self.updated_wall, 1) if self.updated_wall else None,
                 "cap_kw": d.get("cap_kw"), "kw_in_use": d.get("kw_in_use"),
                 "decision": d, "buses": self.buses,

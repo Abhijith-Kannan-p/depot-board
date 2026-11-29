@@ -143,8 +143,28 @@ class StateEngine:
         elif p["soc"] > (veh.ref_soc or 0.0):         # charging: restart the reference point
             veh.ref_odo, veh.ref_soc = p["odo_km"], p["soc"]
 
+    @staticmethod
+    def _is_new_visit(old: Optional[dict], new: dict) -> bool:
+        """True when a bus is plugging in for a NEW trip cycle: it comes back after
+        the departure we knew about. A schedule that merely moves the departure
+        (e.g. called out early) or repeats itself is not a new visit."""
+        if not old or "departure_ts" not in old:
+            return False
+        plug = new.get("plug_ts")
+        if plug is not None:
+            return plug >= old["departure_ts"]
+        return new.get("departure_ts", 0.0) >= old["departure_ts"] + 6 * 3600.0
+
     def _schedule(self, env: Envelope) -> List[Out]:
         veh = self._veh(env.entity_id, env.depot_id)
+        if self._is_new_visit(veh.sched, env.payload):
+            # Yesterday's battery readings and health flags say nothing about
+            # tonight: forget them, so a bus that was critical last night is not
+            # held back before it has even arrived.
+            veh.soc, veh.ts, veh.temp_c, veh.cell_mv, veh.speed_kph = None, 0.0, 20.0, 0.0, 0.0
+            veh.ref_odo = veh.ref_soc = None
+            veh.monitor = VehicleHealthMonitor()
+            veh.estimator = ConsumptionEstimator()
         veh.sched = dict(env.payload)
         # Start from the bus's own expected Wh/km until real driving teaches us better.
         if veh.estimator.samples == 0 and "wh_per_km" in env.payload:

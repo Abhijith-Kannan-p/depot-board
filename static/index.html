@@ -286,11 +286,12 @@ const STATUS = {
   away:{label:"Not arrived", icon:"away", color:"var(--ink2)"},
   left:{label:"Departed", icon:"away", color:"var(--ink2)"}
 };
-let snap = null, maxEff = {}, tableOpen = false;
+let snap = null, maxEff = {}, tableOpen = false, DAY0 = 0;
 
 /* ---------- helpers ---------- */
 function clock(ts){
   if (ts == null) return "--:--";
+  ts = ts - DAY0;
   const day = Math.floor(ts/86400), s = ts - day*86400, h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
   return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+(day>0?" +"+day+"d":"");
 }
@@ -533,7 +534,7 @@ function renderTable(rows, cols){
 async function poll(){
   try{
     const r = await fetch("api/snapshot",{cache:"no-store"}); if (!r.ok) throw new Error(r.status);
-    snap = await r.json(); render();
+    snap = await r.json(); DAY0 = snap.day_base || 0; render();
   }catch(e){ const l=$("live"); l.className="live warn"; $("livetxt").textContent="Connection lost"; }
 }
 document.addEventListener("click", async ev=>{

@@ -75,9 +75,18 @@ class DepotSimulator:
     def __init__(self, seed: int = 7, n_vehicles: int = 40, n_chargers: int = 8,
                  cap_kw: float = 420.0, dt: float = 60.0, ambient_c: float = 22.0,
                  script: Optional[List[Tuple[float, str]]] = None,
-                 chaos_rate: float = 0.0, depot_id: str = "D1", policy=None):
+                 chaos_rate: float = 0.0, depot_id: str = "D1", policy=None,
+                 day_offset: int = 0, seq_start: int = 0):
         vs, chargers, cap, t0 = make_depot(seed=seed, n_vehicles=n_vehicles,
                                            n_chargers=n_chargers, cap_kw=cap_kw)
+        # Play this night `day_offset` whole days later (clock, arrivals, departures
+        # and the scripted trouble all move together). Lets the same night repeat
+        # with a clock that only ever moves forward, which downstream stages need.
+        shift = float(day_offset) * 24.0 * HOUR
+        t0 += shift
+        vs = [replace(v, plug_ts=v.plug_ts + shift, departure_ts=v.departure_ts + shift) for v in vs]
+        script = [(ts + shift, cmd) for ts, cmd in (script or [])]
+        self.seq_start = int(seq_start)
         self.rng = random.Random(seed * 7919 + 13)
         self.depot_id = depot_id
         self.dt = dt
@@ -161,6 +170,10 @@ class DepotSimulator:
         except (IndexError, KeyError) as e:
             raise ValueError(f"bad command '{command}': {e}") from e
 
+    def last_departure(self) -> float:
+        """Simulated time at which the last bus leaves (the night is over after this)."""
+        return max(b.v.departure_ts for b in self.buses.values())
+
     def _bus(self, vid: str) -> _Bus:
         if vid not in self.buses:
             raise ValueError(f"unknown vehicle {vid}")
@@ -169,7 +182,7 @@ class DepotSimulator:
     # ------------------------------------------------------------------ events
     def _env(self, kind: str, entity: str, payload: dict) -> dict:
         key = (entity, kind)
-        self._seq[key] = self._seq.get(key, 0) + 1
+        self._seq[key] = self._seq.get(key, self.seq_start) + 1
         return {"v": 1, "type": kind, "id": f"{entity}-{kind}-{self._seq[key]}",
                 "ts": round(self.t, 3), "depot_id": self.depot_id, "entity_id": entity,
                 "seq": self._seq[key], "payload": payload}
